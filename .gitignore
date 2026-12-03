@@ -1,0 +1,19 @@
+# Godot 4: thư mục cache/import tự sinh
+.godot/
+*.translation
+export_presets.cfg
+/android/
+
+# Blender: file sao lưu tự động
+*.blend1
+*.blend2
+
+# Hệ điều hành / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Claude Code: cấu hình cục bộ
+.claude/settings.local.json

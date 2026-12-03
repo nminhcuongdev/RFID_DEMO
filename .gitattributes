@@ -1,0 +1,7 @@
+# Lưu file lớn (mô hình 3D, ảnh) bằng Git LFS
+* text=auto eol=lf
+*.blend filter=lfs diff=lfs merge=lfs -text
+*.glb filter=lfs diff=lfs merge=lfs -text
+*.png filter=lfs diff=lfs merge=lfs -text
+*.jpg filter=lfs diff=lfs merge=lfs -text
+*.bat text eol=crlf
