@@ -22,6 +22,7 @@ var _lights_on := true
 
 
 func _ready() -> void:
+	_apply_gpu_workarounds()
 	var scene := load(WAREHOUSE_PATH) as PackedScene
 	if scene == null:
 		push_error("Không nạp được %s" % WAREHOUSE_PATH)
@@ -53,6 +54,22 @@ func _ready() -> void:
 	_place_player(warehouse)
 	player.set_physics_process(true)
 	_debug_screenshot()
+
+
+## SDFGI trên GPU Intel (đã gặp trên Intel Arc 140V) làm cả cảnh cháy trắng,
+## nên tắt SDFGI khi chạy trên GPU Intel. GPU khác giữ nguyên cấu hình.
+## Ép bật/tắt bằng tham số: -- --sdfgi=on | --sdfgi=off
+func _apply_gpu_workarounds() -> void:
+	var env: Environment = $WorldEnvironment.environment
+	var vendor := RenderingServer.get_video_adapter_vendor()
+	var sdfgi_on := not vendor.to_lower().contains("intel")
+	for arg in OS.get_cmdline_user_args():
+		if arg == "--sdfgi=on":
+			sdfgi_on = true
+		elif arg == "--sdfgi=off":
+			sdfgi_on = false
+	env.sdfgi_enabled = sdfgi_on
+	print("GPU: %s %s | SDFGI: %s" % [vendor, RenderingServer.get_video_adapter_name(), "bật" if sdfgi_on else "tắt"])
 
 
 ## Dùng để kiểm tra: godot --path . -- --screenshot=out.png
