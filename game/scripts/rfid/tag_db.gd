@@ -1,15 +1,14 @@
 class_name TagDB
 extends Node
 ## Cơ sở dữ liệu thẻ RFID: thẻ vật lý (gắn trên kiện hàng, đọc từ tags.json)
-## và danh sách kiểm kê "trên hệ thống" (expected) cho nhiệm vụ.
+## và danh sách cần kiểm kê của phiên hiện tại (expected).
 ##
-## Nhiệm vụ: danh sách hệ thống = thẻ vật lý
-##   - EXTRA_COUNT kiện có trong kho nhưng KHÔNG có trong danh sách (hàng thừa)
-##   + MISSING_COUNT mục có trong danh sách nhưng KHÔNG có trong kho (hàng thiếu)
+## Hai loại phiên kiểm kê:
+##   - Toàn bộ kho  (session_cat = "")   : danh sách = mọi thẻ trong kho
+##   - Theo mã hàng (session_cat = "jerrycan"...) : danh sách = các thẻ thuộc mã đó;
+##     đầu đọc chỉ đọc thẻ thuộc mã này (lọc EPC theo mã hàng, giống lệnh Select).
 
 const TAGS_PATH := "res://assets/tags.json"
-const EXTRA_COUNT := 6
-const MISSING_COUNT := 8
 
 const CATEGORIES := {
 	"carton":   {"name": "Thùng carton",     "sku": "CTN"},
@@ -24,16 +23,18 @@ const CATEGORIES := {
 const COMPANY_PREFIX := 0x0A5C31
 
 ## Thẻ vật lý. Mỗi phần tử: {epc, cat, name, sku, pos: Vector3, size: Vector3,
-##   zone: String, expected: bool}
+##   zone: String, expected: bool (thuộc phiên kiểm kê hiện tại)}
 var tags: Array[Dictionary] = []
 ## Toạ độ thẻ, song song với `tags` (để duyệt nhanh).
 var positions := PackedVector3Array()
-## Danh sách hệ thống: {epc, name, sku, zone, tag: int (chỉ số thẻ vật lý, -1 nếu không tồn tại)}
+## Danh sách cần kiểm kê: {epc, name, sku, zone, tag: int (chỉ số thẻ vật lý)}
 var expected: Array[Dictionary] = []
 var epc_to_tag := {}
 var epc_to_expected := {}
-## Chỉ số các thẻ hàng thừa (có trong kho, không có trong danh sách).
-var extra_tags: Array[int] = []
+## Mã hàng của phiên hiện tại ("" = toàn bộ kho).
+var session_cat := ""
+## Chỉ số thẻ thuộc phiên hiện tại (đầu đọc chỉ đọc các thẻ này).
+var session_tags: Array = []
 
 var _bounds := AABB()
 
@@ -84,33 +85,38 @@ func zone_of(p: Vector3) -> String:
 	return "%s-%02d" % [char(65 + clampi(col, 0, 25)), row]
 
 
-func setup_mission(seed_value: int) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_value
+## Danh sách mã hàng có trong kho: [{cat, sku, name, count}], theo thứ tự CATEGORIES.
+func products() -> Array:
+	var counts := {}
+	for t in tags:
+		counts[t["cat"]] = counts.get(t["cat"], 0) + 1
+	var out := []
+	for cat in CATEGORIES:
+		if counts.has(cat):
+			out.append({"cat": cat, "sku": CATEGORIES[cat]["sku"], "name": CATEGORIES[cat]["name"],
+					"count": counts[cat]})
+	return out
+
+
+## Tên phiên kiểm kê để hiển thị.
+func session_title() -> String:
+	if session_cat == "":
+		return "Toàn bộ kho"
+	return "Mã %s – %s" % [CATEGORIES[session_cat]["sku"], CATEGORIES[session_cat]["name"]]
+
+
+## Tạo phiên kiểm kê: cat = "" là toàn bộ kho, ngược lại là một mã hàng trong CATEGORIES.
+func setup_session(cat: String) -> void:
+	session_cat = cat
 	expected.clear()
 	epc_to_expected.clear()
-	extra_tags.clear()
-
-	var pool := range(tags.size())
-	for i in EXTRA_COUNT:
-		var k := rng.randi_range(0, pool.size() - 1)
-		extra_tags.append(pool[k])
-		pool.remove_at(k)
+	session_tags.clear()
 	for i in tags.size():
 		var t := tags[i]
-		t["expected"] = not extra_tags.has(i)
+		t["expected"] = cat == "" or t["cat"] == cat
 		if t["expected"]:
+			session_tags.append(i)
 			_add_expected(t["epc"], t["name"], t["sku"], t["zone"], i)
-
-	# Hàng thiếu: có trên hệ thống, không có thẻ nào trong kho.
-	var cats := CATEGORIES.keys()
-	for i in MISSING_COUNT:
-		var cat: String = cats[rng.randi_range(0, cats.size() - 1)]
-		var info: Dictionary = CATEGORIES[cat]
-		var serial := 9000 + i
-		var fake_pos := tags[rng.randi_range(0, tags.size() - 1)]["pos"] as Vector3
-		_add_expected(make_epc(cats.find(cat) + 1, serial), info["name"],
-				"%s-%04d" % [info["sku"], serial], zone_of(fake_pos), -1)
 
 
 func _add_expected(epc: String, nm: String, sku: String, zone: String, tag_idx: int) -> void:

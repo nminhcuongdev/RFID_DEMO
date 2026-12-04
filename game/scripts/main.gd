@@ -9,9 +9,6 @@ const LAMPS_PATH := "res://assets/lamps.json"
 const LAMP_COLOR := Color(1.0, 0.95, 0.85)  # trắng hơi ấm
 const LAMP_ENERGY := 6.0
 
-## Hạt giống ngẫu nhiên cho nhiệm vụ (hàng nào thừa/thiếu). -1 = mỗi lần chơi một khác.
-const MISSION_SEED := -1
-
 var tag_db: TagDB
 var scanner: ScannerDevice
 var _lamp_lights: Array[Light3D] = []
@@ -35,13 +32,13 @@ func _ready() -> void:
 	print("Đã tạo va chạm cho %d mesh" % count)
 	print("Đã đặt %d đèn" % _add_lamp_lights())
 
-	# Thẻ RFID trên các kiện hàng + nhiệm vụ kiểm kê + máy quét cầm tay
+	# Thẻ RFID trên các kiện hàng + phiên kiểm kê + máy quét cầm tay
 	tag_db = TagDB.new()
 	tag_db.name = "TagDB"
 	add_child(tag_db)
 	if tag_db.load_tags():
-		tag_db.setup_mission(int(Time.get_unix_time_from_system()) if MISSION_SEED < 0 else MISSION_SEED)
-		print("Thẻ RFID: %d | danh sách hệ thống: %d mục" % [tag_db.tags.size(), tag_db.expected.size()])
+		tag_db.setup_session("")   # mặc định toàn bộ kho; người chơi chọn lại bằng phím M
+		print("Thẻ RFID: %d | mã hàng: %d" % [tag_db.tags.size(), tag_db.products().size()])
 	scanner = ScannerDevice.new()
 	scanner.name = "Scanner"
 	player.get_node("Head/Camera3D").add_child(scanner)
@@ -102,10 +99,17 @@ func _debug_screenshot() -> void:
 			await _rfid_test(arg.trim_prefix("--rfidtest="))
 			get_tree().quit()
 
-
 ## Kiểm tra máy quét: quét vừa đi vừa xoay một vòng, in thống kê, chụp các màn hình.
+## Chọn phiên bằng -- --session=<mã loại, vd jerrycan> (bỏ trống = toàn bộ kho).
 func _rfid_test(prefix: String) -> void:
 	await get_tree().create_timer(1.0).timeout
+	await _shot(prefix + "_menu.png")
+	var cat := ""
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--session="):
+			cat = arg.trim_prefix("--session=")
+	scanner.start_session(cat)
+	print("Phiên: %s | cần kiểm kê %d kiện" % [tag_db.session_title(), tag_db.expected.size()])
 	var cam: Camera3D = player.get_node("Head/Camera3D")
 	scanner.triggerless = true
 	Input.action_press("move_forward")
@@ -139,7 +143,7 @@ func _rfid_test(prefix: String) -> void:
 	var r := scanner.report_summary()
 	print("Báo cáo: ", r)
 
-	# Định vị: chọn hàng thừa đầu tiên (nếu đã quét thấy), dịch tới gần và dò
+	# Định vị: chọn kiện chưa quét đầu tiên, dịch tới gần và dò
 	var entries := scanner.report_entries()
 	scanner.report_sel = 0
 	scanner._select_locate_target()
@@ -169,6 +173,7 @@ func _rfid_test(prefix: String) -> void:
 ## Chụp máy quét: tư thế cầm bình thường, đưa lên xem màn hình, và 2 góc trưng bày.
 func _device_shots(prefix: String) -> void:
 	await get_tree().create_timer(1.5).timeout
+	scanner.start_session("")
 	player.rotation.y = deg_to_rad(150)
 	scanner.triggerless = true
 	await get_tree().create_timer(1.0).timeout

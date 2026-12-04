@@ -2,14 +2,19 @@ class_name ScannerDevice
 extends Node3D
 ## Máy kiểm kê RFID cầm tay (mô phỏng máy tính di động RS36 gắn đầu đọc UHF RFID dạng súng).
 ## Gắn làm con của Camera3D người chơi. Gồm: mô hình 3D tự dựng, màn hình chạy app
-## (SubViewport), đèn LED R/G/B, còi bíp, đầu đọc RFID và logic nhiệm vụ kiểm kê.
+## (SubViewport), đèn LED R/G/B, còi bíp, đầu đọc RFID và logic phiên kiểm kê.
+##
+## Hai loại phiên kiểm kê (chọn trên màn hình máy bằng phím M):
+##   - Toàn bộ kho: quét hết mọi kiện hàng trong kho.
+##   - Theo mã hàng: chỉ quét các kiện thuộc một mã (đầu đọc lọc EPC theo mã hàng).
 ##
 ## Phím:
+##   M                : mở/đóng màn chọn phiên kiểm kê (lăn chuột chọn, Enter bắt đầu)
 ##   Chuột trái (giữ) : cò quét        T : Triggerless (quét liên tục, không cần giữ cò)
 ##   1 / 2 / 3        : tab Kiểm kê / Định vị / Báo cáo
 ##   [ / ]            : giảm / tăng công suất RF (5–30 dBm)
 ##   Lăn chuột        : chọn dòng ở tab Báo cáo     Enter : định vị mục đang chọn
-##   E                : xác nhận đã tìm thấy hàng đang định vị (khi ở gần)
+##   E                : xác nhận đã tìm thấy hàng đang định vị (khi ở gần) -> tính là đã quét
 ##   R                : xoá dữ liệu kiểm kê         H : bật/tắt hiệu ứng thẻ được đọc
 ##   Tab              : đưa máy lên gần để đọc màn hình
 ##   P                : nộp báo cáo kiểm kê
@@ -42,6 +47,8 @@ var locate_rssi := NAN
 var locate_strength := 0.0
 var confirmed := {}           # tag_idx -> true
 var report_sel := 0
+var menu_open := true         # màn chọn phiên kiểm kê (mở sẵn khi vào game)
+var menu_sel := 0             # 0 = toàn bộ kho, 1.. = các mã hàng trong db.products()
 
 var _trigger_held := false
 var _model: Node3D
@@ -216,10 +223,28 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			_trigger_held = event.pressed and captured
-		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and tab == 2:
-			var n := report_entries().size()
-			report_sel = clampi(report_sel + (1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1), 0, maxi(0, n - 1))
+		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			var step := 1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1
+			if menu_open:
+				menu_sel = clampi(menu_sel + step, 0, menu_options().size() - 1)
+			elif tab == 2:
+				var n := report_entries().size()
+				report_sel = clampi(report_sel + step, 0, maxi(0, n - 1))
 	elif event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_M:
+			menu_open = not menu_open
+			return
+		if menu_open:
+			# 1/2/3: đóng màn chọn (giữ phiên hiện tại) rồi chuyển tab
+			if event.physical_keycode in [KEY_1, KEY_2, KEY_3]:
+				menu_open = false
+			elif event.physical_keycode in [KEY_ENTER, KEY_KP_ENTER]:
+				start_session(menu_options()[menu_sel]["cat"])
+				return
+			elif event.physical_keycode == KEY_TAB:
+				zoomed = not zoomed
+			if menu_open:
+				return
 		match event.physical_keycode:
 			KEY_1: tab = 0
 			KEY_2: tab = 1
@@ -247,6 +272,38 @@ func _clear_inventory() -> void:
 	_beep(800, 0.12, 0.25)
 
 
+## Lựa chọn trên màn chọn phiên: [{cat, title, count}], dòng đầu là toàn bộ kho.
+func menu_options() -> Array:
+	var out := [{"cat": "", "title": "TOÀN BỘ KHO", "count": db.tags.size() if db else 0}]
+	if db:
+		for p in db.products():
+			out.append({"cat": p["cat"], "title": "%s  %s" % [p["sku"], p["name"]], "count": p["count"]})
+	return out
+
+
+## Bắt đầu phiên kiểm kê mới: xoá dữ liệu cũ, đặt lại định vị và xác nhận.
+func start_session(cat: String) -> void:
+	db.setup_session(cat)
+	inv.clear()
+	total_reads = 0
+	scan_time = 0.0
+	confirmed.clear()
+	for h in _highlights.values():
+		h.queue_free()
+	_highlights.clear()
+	locate_tag = -1
+	locate_expected = -1
+	locate_rssi = NAN
+	locate_strength = 0.0
+	report_sel = 0
+	_report_dirty = true
+	_result_panel.visible = false
+	_start_time = Time.get_ticks_msec() / 1000.0
+	menu_open = false
+	tab = 0
+	_beep(2000, 0.06, 0.3)
+
+
 func _select_locate_target() -> void:
 	if tab != 2:
 		return
@@ -269,6 +326,10 @@ func _try_confirm() -> void:
 	var d := cam.global_position.distance_to(db.positions[locate_tag])
 	if d <= CONFIRM_DISTANCE and locate_strength > 0.45:
 		confirmed[locate_tag] = true
+		# Tìm thấy bằng định vị: tính là đã kiểm kê
+		if not inv.has(locate_tag):
+			inv[locate_tag] = {"count": 1, "rssi": locate_rssi if not is_nan(locate_rssi) else -40.0,
+					"last": Time.get_ticks_msec() / 1000.0}
 		_report_dirty = true
 		_add_highlight(locate_tag)
 		_beep(2400, 0.08, 0.35)
@@ -289,7 +350,7 @@ func _process(delta: float) -> void:
 		var tt := Time.get_ticks_msec() / 1000.0
 		position += Vector3(sin(tt * 8.0) * 0.003, absf(cos(tt * 8.0)) * 0.004, 0) * (1.0 - _pose_t)
 
-	var scanning := (_trigger_held or triggerless) and tab != 2 and reader_battery > 0
+	var scanning := (_trigger_held or triggerless) and tab != 2 and not menu_open and reader_battery > 0
 	reader.scanning = scanning
 	reader.mode = RFIDReader.Mode.LOCATE if tab == 1 else RFIDReader.Mode.INVENTORY
 	reader.locate_target = locate_tag
@@ -367,48 +428,34 @@ func locate_info() -> Dictionary:
 	var e: Dictionary = db.expected[locate_expected] if locate_expected >= 0 else {}
 	var t: Dictionary = db.tags[locate_tag] if locate_tag >= 0 else {}
 	var src := t if not t.is_empty() else e
-	var where := "Vị trí hệ thống: khu %s" % e["zone"] if not e.is_empty() else "Không có trong danh sách hệ thống (hàng thừa)"
+	var where := "Vị trí hệ thống: khu %s" % src["zone"]
 	return {"epc": src["epc"], "sku": src["sku"], "name": src["name"], "where": where,
 			"confirmed": confirmed.has(locate_tag)}
 
 
 func report_summary() -> Dictionary:
+	var total := db.expected.size()
 	var found := 0
-	var extra := 0
-	var extra_conf := 0
 	for idx in inv:
 		if db.tags[idx]["expected"]:
 			found += 1
-		else:
-			extra += 1
-			if confirmed.has(idx):
-				extra_conf += 1
-	return {"expected": db.expected.size(), "found": found,
-			"missing": db.expected.size() - found, "extra": extra, "extra_confirmed": extra_conf}
+	return {"title": db.session_title(), "expected": total, "found": found, "missing": total - found}
 
 
-## Danh sách chênh lệch: hàng thừa đã quét được trước, sau đó hàng chưa thấy (theo khu).
+## Hàng chưa quét trong phiên hiện tại, sắp theo khu (chọn 1 dòng để định vị).
 func report_entries() -> Array:
 	if not _report_dirty:
 		return _report_cache
 	_report_dirty = false
-	var extras := []
 	var missing := []
-	for idx in inv:
-		var t: Dictionary = db.tags[idx]
-		if not t["expected"]:
-			var ok := confirmed.has(idx)
-			extras.append({"status": "✓THỪA" if ok else "THỪA", "sku": t["sku"], "zone": "?",
-					"name": t["name"], "tag": idx, "exp": -1,
-					"color": ScreenScript.GOOD if ok else ScreenScript.WARN})
 	for i in db.expected.size():
 		var e: Dictionary = db.expected[i]
-		if e["tag"] >= 0 and inv.has(e["tag"]):
+		if inv.has(e["tag"]):
 			continue
-		missing.append({"status": "THIẾU", "sku": e["sku"], "zone": e["zone"], "name": e["name"],
+		missing.append({"status": "CHƯA", "sku": e["sku"], "zone": e["zone"], "name": e["name"],
 				"tag": e["tag"], "exp": i, "color": ScreenScript.BAD})
 	missing.sort_custom(func(a, b): return a["zone"] < b["zone"])
-	_report_cache = extras + missing
+	_report_cache = missing
 	report_sel = clampi(report_sel, 0, maxi(0, _report_cache.size() - 1))
 	return _report_cache
 
@@ -416,9 +463,12 @@ func report_entries() -> Array:
 func _update_mission_label() -> void:
 	if db == null:
 		return
+	if menu_open:
+		_mission_label.text = "CHỌN PHIÊN KIỂM KÊ\nLăn chuột chọn Toàn bộ kho hoặc một mã hàng, Enter để bắt đầu\n(Tab: đưa máy lên gần để đọc màn hình)"
+		return
 	var r := report_summary()
-	_mission_label.text = "NHIỆM VỤ KIỂM KÊ\nĐối chiếu %d mục trong danh sách hệ thống\nĐã thấy %d • Ngoài danh sách %d (xác nhận %d)\nTìm và xác nhận (E) mọi hàng thừa, rồi nhấn P để nộp báo cáo" % [
-		r["expected"], r["found"], r["extra"], r["extra_confirmed"]]
+	_mission_label.text = "KIỂM KÊ: %s\nĐã quét %d / %d (%.1f%%) • Chưa quét %d\nM: đổi phiên kiểm kê • P: nộp báo cáo" % [
+		r["title"], r["found"], r["expected"], 100.0 * r["found"] / maxf(1, r["expected"]), r["missing"]]
 
 
 func _toggle_result() -> void:
@@ -426,25 +476,21 @@ func _toggle_result() -> void:
 		_result_panel.visible = false
 		return
 	var r := report_summary()
-	var expected_physical := 0
-	for e in db.expected:
-		if e["tag"] >= 0:
-			expected_physical += 1
-	var ghost := db.expected.size() - expected_physical
-	var wrong_missing: int = expected_physical - r["found"]
-	var accuracy: float = 100.0 * r["found"] / maxf(1, expected_physical)
+	var accuracy: float = 100.0 * r["found"] / maxf(1, r["expected"])
 	var minutes := (Time.get_ticks_msec() / 1000.0 - _start_time) / 60.0
-	# 70% độ phủ kiểm kê + 15% phát hiện hàng thừa + 15% xác nhận vị trí hàng thừa
-	var score := int(accuracy * 0.7 + 15.0 * r["extra"] / TagDB.EXTRA_COUNT
-			+ 15.0 * r["extra_confirmed"] / TagDB.EXTRA_COUNT)
+	var by_zone := {}
+	for e in report_entries():
+		by_zone[e["zone"]] = by_zone.get(e["zone"], 0) + 1
+	var zones := by_zone.keys()
+	zones.sort_custom(func(a, b): return by_zone[a] > by_zone[b])
+	var zone_txt := ", ".join(zones.slice(0, 5).map(func(z): return "%s (%d)" % [z, by_zone[z]]))
 	_result_label.text = "BÁO CÁO KIỂM KÊ\n\n" + \
-		"Danh sách hệ thống: %d mục\n" % db.expected.size() + \
-		"Đã quét khớp danh sách: %d / %d hàng có thật (%.1f%%)\n" % [r["found"], expected_physical, accuracy] + \
-		"Báo thiếu đúng (hàng thật sự không có): %d / %d\n" % [ghost, ghost] + \
-		"Báo thiếu sai (có trong kho nhưng chưa quét): %d\n" % wrong_missing + \
-		"Hàng thừa phát hiện: %d / %d   •   đã xác nhận vị trí: %d\n" % [r["extra"], TagDB.EXTRA_COUNT, r["extra_confirmed"]] + \
+		"Phiên: %s\n" % r["title"] + \
+		"Cần kiểm kê: %d kiện\n" % r["expected"] + \
+		"Đã quét: %d   •   Chưa quét: %d\n" % [r["found"], r["missing"]] + \
+		("Khu còn sót nhiều nhất: %s\n" % zone_txt if r["missing"] > 0 else "Đã kiểm kê đủ toàn bộ!\n") + \
 		"Tổng lượt đọc: %d   •   Thời gian: %.1f phút\n\n" % [total_reads, minutes] + \
-		"ĐIỂM: %d / 100\n\n(P để đóng, có thể tiếp tục kiểm kê)" % score
+		"ĐỘ PHỦ KIỂM KÊ: %.1f%%\n\n(P để đóng, có thể tiếp tục kiểm kê)" % accuracy
 	_result_panel.visible = true
 
 
@@ -456,7 +502,7 @@ func _spawn_marker(idx: int) -> void:
 			var m := _markers[i]
 			# đặt trên mặt trên của kiện hàng để không bị chính kiện che mất
 			m.global_position = db.positions[idx] + Vector3.UP * (db.tags[idx]["size"].y * 0.5 + 0.05)
-			var col := ScreenScript.GOOD if db.tags[idx]["expected"] else ScreenScript.WARN
+			var col := ScreenScript.GOOD
 			(m.material_override as StandardMaterial3D).albedo_color = col
 			m.visible = true
 			_marker_life[i] = 0.6
@@ -484,7 +530,7 @@ func _add_highlight(idx: int) -> void:
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(1.0, 0.6, 0.1, 0.35)
+	mat.albedo_color = Color(0.2, 0.9, 0.4, 0.35)
 	m.material_override = mat
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	m.top_level = true

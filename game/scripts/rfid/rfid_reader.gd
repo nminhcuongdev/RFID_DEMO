@@ -86,7 +86,8 @@ func _inventory_round(now: float) -> void:
 	var readable: Array = []   # [tag_idx, rssi, margin]
 	var st := {"range": 0, "cone": 0, "blocked": 0, "pending": 0, "weak": 0, "ok": 0}
 
-	var indices: Array = range(db.positions.size()) if mode == Mode.INVENTORY else [locate_target]
+	# Kiểm kê: chỉ đọc các thẻ thuộc phiên hiện tại (lọc EPC theo mã hàng)
+	var indices: Array = db.session_tags if mode == Mode.INVENTORY else [locate_target]
 	for i in indices:
 		if i < 0:
 			continue

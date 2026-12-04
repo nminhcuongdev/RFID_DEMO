@@ -1,6 +1,7 @@
 extends Control
 ## Giao diện app trên màn hình máy (5.5", 720x1440 -> vẽ ở 360x720).
-## Ba tab giống app RFID trên máy thật: Kiểm kê (Inventory), Định vị (Tag Locating), Báo cáo.
+## Ba tab giống app RFID trên máy thật: Kiểm kê (Inventory), Định vị (Tag Locating), Báo cáo,
+## cùng màn chọn phiên kiểm kê (Toàn bộ kho / theo mã hàng) mở bằng phím M.
 ## Dữ liệu lấy từ `dev` (ScannerDevice).
 
 const W := 360
@@ -15,7 +16,9 @@ const GOOD := Color("3ccf6e")
 const WARN := Color("ff9d2e")
 const BAD := Color("ff5a5a")
 const LIST_ROWS := 14
-const REPORT_ROWS := 13
+const REPORT_ROWS := 11
+const REPORT_ROW_H := 26
+const MENU_ROWS := 10
 
 var dev  # ScannerDevice
 var mono: SystemFont
@@ -52,6 +55,13 @@ var _rep_prog: ColorRect
 var _rep_rows: Array[Label] = []
 var _rep_sel_bg: ColorRect
 
+# Chọn phiên kiểm kê
+var _menu: Control
+var _menu_rows: Array[Label] = []
+var _menu_counts: Array[Label] = []
+var _menu_sel_bg: ColorRect
+var _session_label: Label
+
 var _tick := 0.0
 
 
@@ -86,6 +96,7 @@ func _ready() -> void:
 	_build_inventory(_panels[0])
 	_build_locate(_panels[1])
 	_build_report(_panels[2])
+	_build_menu()
 
 	# Thanh dưới: công suất, kiểu cò, trạng thái
 	_rect(Vector2(0, H - 74), Vector2(W, 74), PANEL)
@@ -96,7 +107,8 @@ func _ready() -> void:
 
 
 func _build_inventory(p: Control) -> void:
-	var y := 10.0
+	_session_label = _add_to(p, _label("", Vector2(10, 4), 12, ACCENT, 340))
+	var y := 24.0
 	_unique = _stat_box(p, Vector2(10, y), "Thẻ duy nhất", 34)
 	_total = _stat_box(p, Vector2(185, y), "Tổng lượt đọc", 34)
 	_rate = _stat_box(p, Vector2(10, y + 86), "Tốc độ (tags/s)", 22)
@@ -132,13 +144,47 @@ func _build_report(p: Control) -> void:
 	_rep_summary.size.y = 90
 	_rect(Vector2(14, 104), Vector2(332, 8), PANEL, p)
 	_rep_prog = _rect(Vector2(14, 104), Vector2(0, 8), GOOD, p)
-	_add_to(p, _label("Chênh lệch (lăn chuột chọn, Enter định vị)", Vector2(14, 120), 11, MUTED, 340))
-	_rep_sel_bg = _rect(Vector2(8, 0), Vector2(344, 20), Color(1, 1, 1, 0.12), p)
+	_add_to(p, _label("Hàng chưa quét (lăn chuột chọn, Enter định vị)", Vector2(14, 120), 11, MUTED, 340))
+	_rep_sel_bg = _rect(Vector2(8, 0), Vector2(344, REPORT_ROW_H), Color(1, 1, 1, 0.16), p)
 	for i in REPORT_ROWS:
-		var l := _add_to(p, _label("", Vector2(12, 142 + i * 22), 12, TEXT, 340))
+		var l := _add_to(p, _label("", Vector2(12, 142 + i * REPORT_ROW_H), 15, TEXT, 340))
 		l.add_theme_font_override("font", mono)
 		_rep_rows.append(l)
 	_add_to(p, _label("P: nộp báo cáo kiểm kê", Vector2(14, 438), 12, ACCENT, 332, HORIZONTAL_ALIGNMENT_CENTER))
+
+
+func _build_menu() -> void:
+	_menu = Control.new()
+	_menu.position = Vector2(0, 70)
+	_menu.size = Vector2(W, H - 70 - 74)
+	add_child(_menu)
+	_rect(Vector2.ZERO, _menu.size, DARK, _menu)
+	_rect(Vector2.ZERO, Vector2(W, 38), Color("0e3e7a"), _menu)
+	_add_to(_menu, _label("CHỌN PHIÊN KIỂM KÊ", Vector2(0, 9), 14, Color.WHITE, W, HORIZONTAL_ALIGNMENT_CENTER))
+	_add_to(_menu, _label("Kiểm kê toàn bộ kho, hoặc chỉ một mã hàng\n(máy chỉ đọc thẻ của mã đã chọn)", Vector2(14, 46), 12, MUTED, 332))
+	_menu_sel_bg = _rect(Vector2(8, 0), Vector2(344, 40), Color(1, 1, 1, 0.12), _menu)
+	for i in MENU_ROWS:
+		var y := 92 + i * 44
+		if i == 1:
+			_rect(Vector2(14, y - 4), Vector2(332, 1), MUTED, _menu)
+		_menu_rows.append(_add_to(_menu, _label("", Vector2(18, y + 8), 15, TEXT, 240)))
+		_menu_counts.append(_add_to(_menu, _label("", Vector2(200, y + 10), 13, MUTED, 140, HORIZONTAL_ALIGNMENT_RIGHT)))
+	_add_to(_menu, _label("Lăn chuột: chọn   •   Enter: bắt đầu   •   M: đóng", Vector2(0, _menu.size.y - 26), 11, ACCENT, W, HORIZONTAL_ALIGNMENT_CENTER))
+
+
+func _refresh_menu() -> void:
+	var opts: Array = dev.menu_options()
+	for i in MENU_ROWS:
+		if i < opts.size():
+			var o: Dictionary = opts[i]
+			var current: bool = dev.db.session_cat == o["cat"]
+			_menu_rows[i].text = ("● " if current else "   ") + o["title"]
+			_menu_rows[i].add_theme_color_override("font_color", ACCENT if i == 0 else TEXT)
+			_menu_counts[i].text = "%d kiện" % o["count"]
+		else:
+			_menu_rows[i].text = ""
+			_menu_counts[i].text = ""
+	_menu_sel_bg.position.y = 92 + dev.menu_sel * 44
 
 
 func _process(delta: float) -> void:
@@ -153,7 +199,8 @@ func _process(delta: float) -> void:
 	for i in 3:
 		_tabs[i].add_theme_color_override("font_color", Color.WHITE if i == dev.tab else MUTED)
 		_tab_lines[i].visible = i == dev.tab
-		_panels[i].visible = i == dev.tab
+		_panels[i].visible = i == dev.tab and not dev.menu_open
+	_menu.visible = dev.menu_open
 
 	_power_label.text = "Công suất: %d dBm  (~%.1f m)" % [dev.reader.power_dbm, dev.reader.max_range()]
 	_trigger_label.text = "Cò: %s" % ("Triggerless (T)" if dev.triggerless else "Phần cứng")
@@ -164,6 +211,9 @@ func _process(delta: float) -> void:
 		_status_pill.color = Color("3a4554")
 		_status_text.text = "SẴN SÀNG"
 
+	if dev.menu_open:
+		_refresh_menu()
+		return
 	match dev.tab:
 		0: _refresh_inventory()
 		1: _refresh_locate()
@@ -171,6 +221,7 @@ func _process(delta: float) -> void:
 
 
 func _refresh_inventory() -> void:
+	_session_label.text = "Phiên: %s  (%d / %d)" % [dev.db.session_title(), dev.inv.size(), dev.db.expected.size()]
 	_unique.text = str(dev.inv.size())
 	_total.text = str(dev.total_reads)
 	_rate.text = str(int(dev.reader.read_rate))
@@ -183,7 +234,7 @@ func _refresh_inventory() -> void:
 			var e: Dictionary = dev.inv[idx]
 			var tag: Dictionary = dev.db.tags[idx]
 			_rows[i].text = "%s %4d %4d" % [tag["epc"], int(e["rssi"]), e["count"]]
-			_rows[i].add_theme_color_override("font_color", TEXT if tag["expected"] else WARN)
+			_rows[i].add_theme_color_override("font_color", TEXT)
 		else:
 			_rows[i].text = ""
 
@@ -218,8 +269,8 @@ func _refresh_locate() -> void:
 
 func _refresh_report() -> void:
 	var r: Dictionary = dev.report_summary()
-	_rep_summary.text = "Danh sách hệ thống: %d mục\nĐã tìm thấy: %d\nChưa thấy (thiếu): %d\nNgoài danh sách (thừa): %d   ✓ xác nhận: %d" % [
-		r["expected"], r["found"], r["missing"], r["extra"], r["extra_confirmed"]]
+	_rep_summary.text = "Phiên: %s\nCần kiểm kê: %d kiện\nĐã quét: %d   (%.1f%%)\nChưa quét: %d" % [
+		r["title"], r["expected"], r["found"], 100.0 * r["found"] / maxf(1.0, r["expected"]), r["missing"]]
 	_rep_prog.size.x = 332.0 * (float(r["found"]) / maxf(1.0, r["expected"]))
 	var entries: Array = dev.report_entries()
 	var sel: int = dev.report_sel
@@ -229,11 +280,11 @@ func _refresh_report() -> void:
 		var k := first + i
 		if k < entries.size():
 			var e: Dictionary = entries[k]
-			_rep_rows[i].text = "%-6s %-9s %-5s %s" % [e["status"], e["sku"], e["zone"], e["name"]]
-			_rep_rows[i].add_theme_color_override("font_color", e["color"])
+			_rep_rows[i].text = "%-9s %-5s %s" % [e["sku"], e["zone"], e["name"]]
+			_rep_rows[i].add_theme_color_override("font_color", Color.WHITE if k == sel else TEXT)
 			if k == sel:
 				_rep_sel_bg.visible = true
-				_rep_sel_bg.position.y = 141 + i * 22
+				_rep_sel_bg.position.y = 141 + i * REPORT_ROW_H
 		else:
 			_rep_rows[i].text = ""
 

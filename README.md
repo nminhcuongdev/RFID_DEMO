@@ -9,7 +9,7 @@ Game mô phỏng góc nhìn thứ nhất: đi trong một nhà kho 3D và **ki�
   - Tốc độ đọc tối đa 900 thẻ/giây.
   - Vùng đọc hình nón theo hướng máy.
   - Kệ sắt và thùng hàng làm sóng yếu đi, tường chặn sóng.
-- Nhiệm vụ kiểm kê: đối chiếu với danh sách trên hệ thống, phát hiện hàng **thiếu** và hàng **thừa**, dò tìm hàng thừa, rồi nộp báo cáo để nhận điểm.
+- Hai loại phiên kiểm kê: **toàn bộ kho**, hoặc **theo mã sản phẩm** (máy chỉ đọc thẻ của mã đã chọn). Báo cáo cho biết đã quét / chưa quét, và có thể định vị từng kiện chưa quét.
 
 > Đây là bản demo, chỉ chạy được trên Windows và mới thử trên Godot 4.7.2.
 
@@ -103,29 +103,27 @@ $env:GODOT = "C:\duong-dan\Godot_v4.7.2-stable_win64.exe"; .\run_game.bat
 | Phím | Chức năng |
 |---|---|
 | Giữ **chuột trái** | Bóp cò, quét thẻ |
+| M | Mở/đóng màn **chọn phiên kiểm kê** (lăn chuột chọn, Enter bắt đầu) |
 | T | **Triggerless**: quét liên tục, không cần giữ cò |
 | 1 / 2 / 3 | Tab **Kiểm kê** / **Định vị** / **Báo cáo** |
 | [ / ] | Giảm / tăng công suất RF (5–30 dBm) |
 | Tab | Đưa máy lên gần để đọc màn hình |
 | Lăn chuột + Enter | Ở tab Báo cáo: chọn một dòng rồi chuyển sang định vị |
-| E | Xác nhận đã tìm thấy món hàng đang định vị (đứng cách dưới 1,5 m) |
+| E | Xác nhận đã tìm thấy món hàng đang định vị (đứng cách dưới 1,5 m), tính là đã quét |
 | R | Xoá dữ liệu kiểm kê |
 | H | Bật/tắt hiệu ứng chấm sáng trên kiện hàng vừa được đọc |
 | P | Nộp báo cáo kiểm kê / đóng bảng kết quả |
 
-### Nhiệm vụ kiểm kê
-Mỗi lần chơi, hệ thống tạo ngẫu nhiên:
-- **6 kiện hàng thừa**: có trong kho nhưng không có trong danh sách.
-- **8 mục thiếu**: có trong danh sách nhưng không có trong kho.
+### Phiên kiểm kê
+Khi vào game, màn hình máy quét hiện **CHỌN PHIÊN KIỂM KÊ** (mở lại bất cứ lúc nào bằng phím **M**). Lăn chuột chọn rồi nhấn **Enter**:
+- **Toàn bộ kho**: cần quét hết 1.610 kiện trong kho.
+- **Theo mã sản phẩm**: chọn một mã (CTN Thùng carton, SCK Bao vải, WRP Kiện bọc nilon, JCN Can nhựa, DRM Thùng phuy, CYL Bình khí, TMB Bó gỗ, CRT Thùng gỗ). Máy chỉ đọc thẻ thuộc mã đó (lọc EPC theo mã hàng), các kiện khác bị bỏ qua.
 
 Các bước chơi:
-1. Đi dọc các lối kho, giữ cò (hoặc bật Triggerless) để quét. Kiện hàng ngoài danh sách hiện **màu cam** trên màn hình máy.
-2. Mở tab **Báo cáo** (phím 3) để xem chênh lệch. Lăn chuột chọn một dòng **THỪA**, rồi nhấn **Enter** để chuyển sang định vị.
-3. Ở tab **Định vị**: giữ cò rồi đi theo tiếng bíp (càng nhanh, càng to là càng gần). Giảm công suất `[` để dò chính xác hơn. Khi đứng sát món hàng, nhấn **E** để xác nhận.
-4. Nhấn **P** để nộp báo cáo. Điểm tối đa 100, gồm:
-   - 70% từ tỉ lệ hàng đã quét;
-   - 15% từ số hàng thừa phát hiện được;
-   - 15% từ số hàng thừa đã xác nhận vị trí.
+1. Đi dọc các lối kho, giữ cò (hoặc bật Triggerless) để quét.
+2. Mở tab **Báo cáo** (phím 3) để xem các kiện **chưa quét**, sắp theo khu. Lăn chuột chọn một dòng, nhấn **Enter** để chuyển sang định vị.
+3. Ở tab **Định vị**: giữ cò rồi đi theo tiếng bíp (càng nhanh, càng to là càng gần). Giảm công suất `[` để dò chính xác hơn. Đứng sát món hàng, nhấn **E** để xác nhận đã tìm thấy.
+4. Nhấn **P** để nộp báo cáo: số đã quét / chưa quét, các khu còn sót nhiều nhất, và **độ phủ kiểm kê** (%).
 
 ---
 
@@ -145,7 +143,7 @@ Các bước chơi:
         ├── main.gd           # Nạp nhà kho, tạo va chạm, đèn, đặt nhân vật, khởi tạo máy quét
         ├── player.gd         # Điều khiển góc nhìn thứ nhất
         └── rfid/
-            ├── tag_db.gd         # Thẻ RFID (EPC, SKU, khu vực) + danh sách nhiệm vụ
+            ├── tag_db.gd         # Thẻ RFID (EPC, SKU, khu vực) + phiên kiểm kê (toàn kho / theo mã)
             ├── rfid_reader.gd    # Mô phỏng sóng: tầm đọc, búp sóng, vật cản, RSSI, tốc độ đọc
             ├── scanner_device.gd # Máy cầm tay: mô hình, cò, LED, còi, định vị, chấm điểm
             └── scanner_screen.gd # Giao diện app trên màn hình máy
@@ -183,7 +181,7 @@ Tham số `preview.png` là tuỳ chọn: script sẽ render thêm ảnh xem tr�
 - `MAX_READ_RATE`: tốc độ đọc tối đa;
 - mức suy hao theo từng loại vật cản trong hàm `_occlusion_db`.
 
-Số hàng thừa/thiếu của nhiệm vụ nằm trong `tag_db.gd` (`EXTRA_COUNT`, `MISSING_COUNT`).
+Danh sách mã sản phẩm (tên, mã SKU) nằm trong `CATEGORIES` của `tag_db.gd`.
 
 ---
 
@@ -208,7 +206,7 @@ Chế độ này cho nhân vật đi thử, xoay chuột rồi chụp màn hình
 ```powershell
 Godot_v4.7.2-stable_win64_console.exe --path game -- --rfidtest=out
 ```
-Chế độ này quét RFID, định vị, xác nhận và chụp các màn hình app.
+Chế độ này quét RFID, định vị, xác nhận và chụp các màn hình app. Thêm `--session=jerrycan` (hoặc mã loại khác trong `CATEGORIES`) để thử phiên theo mã sản phẩm.
 
 ```powershell
 Godot_v4.7.2-stable_win64_console.exe --path game -- --devshot=out

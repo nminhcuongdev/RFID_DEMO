@@ -59,4 +59,4 @@ theme_override_constants/outline_size = 4
 text = "WASD: di chuyển | Chuột: nhìn | Shift: chạy | Space: nhảy | Ctrl: ngồi
 F: bay xuyên tường (Q/E lên xuống) | Esc: thả chuột | L: bật/tắt đèn | F1: ẩn hướng dẫn
 MÁY QUÉT: Chuột trái giữ: quét | T: Triggerless | 1/2/3: Kiểm kê/Định vị/Báo cáo | [ ]: công suất
-Tab: xem màn hình máy | Lăn chuột + Enter: chọn mục để định vị | E: xác nhận | R: xoá | H: hiệu ứng | P: nộp báo cáo"
+Tab: xem màn hình máy | Lăn chuột + Enter: chọn mục để định vị | E: xác nhận | R: xoá | H: hiệu ứng | P: nộp báo cáo | M: chọn phiên kiểm kê"
